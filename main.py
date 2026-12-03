@@ -8,7 +8,8 @@
 - 带内容的唤醒词：把被剪掉的唤醒词补回消息，避免“为什么”这类词被吃掉；
 - 只 @ / 只唤醒：把这条消息重新摆成“@ + 一句话”的普通形状，让正常
   流程带着完整上下文去回复；不会塞固定提示词；
-- 带 @ 的正常内容：照旧去掉 @，不额外处理；
+- 带 @ 的正常内容：默认照旧去掉 @；打开“保留@”开关后，会把 @ 补回
+  文本最前面，让模型看得出自己是被点名的（引用别人的话再 @ 时尤其需要）；
 - 命令：完全不碰，避免指令被补回的唤醒词影响。
 
 空 @ / 只唤醒回复完后，仍然保留原来的等待时间；等待只认刚才那个人。
@@ -44,7 +45,7 @@ class _SenderSessionFilter(SessionFilter):
     "astrbot_plugin_empty_mention_plus",
     "大肥鱼、coalblock666710",
     "空 @ 或只唤醒时保留完整上下文，并补回被剪掉的唤醒词",
-    "1.3.0",
+    "1.4.0",
 )
 class EmptyMentionPlus(Star):
     def __init__(self, context: Context, config=None) -> None:
@@ -147,6 +148,43 @@ class EmptyMentionPlus(Star):
             len(original),
         )
 
+    def _at_name(self, message) -> str:
+        """@ 该显示成什么名字。配置优先，其次名片，最后兜底。"""
+        name = str(self._cfg("self_name", "") or "").strip()
+        if not name:
+            name = str(getattr(message, "name", "") or "").strip()
+            for _ch in ("（", "(", "【", "["):
+                name = name.split(_ch)[0]
+            name = name.strip()
+        if not name or name.isdigit():
+            name = str(self._cfg("at_fallback_name", "机器人") or "机器人").strip()
+        return name.lstrip("@").strip() or "机器人"
+
+    def _keep_at_mention(self, event: AstrMessageEvent, messages: list) -> None:
+        """带内容的 @：按开关决定要不要把 @ 留在文本里。
+
+        本体转文本时会跳过第一个指向机器人的 @，模型因此看不出自己被点名。
+        引用别人的话再 @ 机器人时，这个区别很要紧。
+        """
+        if not self._cfg("keep_at_with_content", False):
+            return
+        target = None
+        for message in messages:
+            if isinstance(message, Comp.At) and str(message.qq) == str(
+                event.get_self_id()
+            ):
+                target = message
+                break
+        if target is None:
+            return
+
+        current = (event.message_str or "").strip()
+        if current.startswith("@"):
+            return
+        name = self._at_name(target)
+        event.message_str = f"@{name} {current}".strip()
+        self.logger.debug("保留 @：%s", event.message_str[:40])
+
     def _empty_text(
         self,
         event: AstrMessageEvent,
@@ -162,10 +200,7 @@ class EmptyMentionPlus(Star):
         if isinstance(message, Comp.At):
             if str(message.qq) != str(event.get_self_id()):
                 return None
-            name = str(getattr(message, "name", "") or "").strip()
-            if not name or name.isdigit():
-                name = str(self._cfg("at_fallback_name", "机器人") or "机器人").strip()
-            name = name.lstrip("@").strip() or "机器人"
+            name = self._at_name(message)
             return f"@{name}" if keep_at else name
 
         if isinstance(message, Comp.Plain):
@@ -253,6 +288,7 @@ class EmptyMentionPlus(Star):
         raw_text = self._empty_text(event, messages, wake_prefixes)
         if raw_text is None:
             self._restore_wake_text(event, messages, wake_prefixes)
+            self._keep_at_mention(event, messages)
             return
 
         sender_session = f"{event.unified_msg_origin}:{event.get_sender_id()}"

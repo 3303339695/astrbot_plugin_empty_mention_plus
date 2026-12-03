@@ -15,9 +15,19 @@
     "default": "机器人"
   },
   "empty_at_keep_at": {
-    "description": "只 @ 时交给模型的文本是否保留 @ 符号。开启时模型看到“@召唤”；关闭时只看到“召唤”。带内容的消息不受影响，正常 @ 仍然会去掉。",
+    "description": "只 @ 时交给模型的文本是否保留 @ 符号。开启时模型看到“@召唤”；关闭时只看到“召唤”。",
     "type": "bool",
     "default": true
+  },
+  "keep_at_with_content": {
+    "description": "带内容的 @ 也保留 @ 本身。开启后，像“引用一句话 + @机器人 + 说点什么”这种消息，模型能看出自己是被点名的，而不是在旁边听人聊天。默认关闭，保持框架原来的样子。",
+    "type": "bool",
+    "default": false
+  },
+  "self_name": {
+    "description": "拼接 @ 时用哪个称呼。留空就用群名片；名片带“（是AI）”这类括号后缀会自动切掉。",
+    "type": "string",
+    "default": ""
   },
   "restore_wake_word": {
     "description": "带内容的唤醒词是否补回消息里。开启后“为什么天空是蓝的”不会变成“天空是蓝的”；命令消息不受影响。",
