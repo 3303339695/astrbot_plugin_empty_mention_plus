@@ -45,7 +45,7 @@ class _SenderSessionFilter(SessionFilter):
     "astrbot_plugin_empty_mention_plus",
     "大肥鱼、coalblock666710",
     "空 @ 或只唤醒时保留完整上下文，并补回被剪掉的唤醒词",
-    "1.4.2",
+    "1.4.3",
 )
 class EmptyMentionPlus(Star):
     def __init__(self, context: Context, config=None) -> None:
@@ -160,37 +160,52 @@ class EmptyMentionPlus(Star):
             name = str(self._cfg("at_fallback_name", "机器人") or "机器人").strip()
         return name.lstrip("@").strip() or "机器人"
 
+    def _rebuild_message_str(self, event: AstrMessageEvent, messages: list) -> str:
+        """按消息段的原始顺序重建文本。
+
+        本体拼 message_str 时会跳过第一个指向机器人的 @，导致那条消息在模型眼里
+        "不是叫我的"。这里不做"补一个到最前面"这种加工，而是照原样重排一遍：
+        谁先谁后、@ 了几个人、分别在什么位置，全部跟用户发的保持一致。
+
+        只处理文字和 @ 两类——本体的 message_str 本来也只由这两类拼成，
+        图片、语音这些从来就不进文本，这里也不会凭空多出占位符。
+        """
+        parts: list[str] = []
+        for comp in messages:
+            if isinstance(comp, Comp.At):
+                qq = str(getattr(comp, "qq", "") or "").strip()
+                if qq == "all":
+                    parts.append("@全体成员 ")
+                    continue
+                if not qq:
+                    continue
+                name = self._at_name(comp)
+                parts.append(f"@{name}({qq}) ")
+            elif isinstance(comp, Comp.Plain):
+                parts.append(str(getattr(comp, "text", "") or ""))
+        return "".join(parts).strip()
+
     def _keep_at_mention(self, event: AstrMessageEvent, messages: list) -> None:
-        """带内容的 @：按开关决定要不要把 @ 留在文本里。
+        """带内容的 @：按开关把整条消息按原样重排。
 
-        本体转文本时会跳过第一个指向机器人的 @，模型因此看不出自己被点名。
-        引用别人的话再 @ 机器人时，这个区别很要紧。
-
-        判断依据是"整条消息里有没有指向机器人的 @"，不是"开头是不是 @"：
-        用户可能同时 @ 了别人，本体会把那个人保留在最前面，机器人那个反而
-        被吃掉——那种情况要补。而机器人那个已经被本体保留在中间时，就不能再补，
-        否则同一条消息里会出现两个指向同一个人的 @，模型反而会误判。
+        本体会跳过第一个指向机器人的 @。与其事后补一个（位置会跑到最前面、
+        顺序就不真实了），不如直接照消息段的原始顺序重建——这样模型看到的
+        就是用户实际发的那句话，几个 @、谁在前谁在后，一个不差。
         """
         if not self._cfg("keep_at_with_content", False):
             return
-        target = None
-        for message in messages:
-            if isinstance(message, Comp.At) and str(message.qq) == str(
-                event.get_self_id()
-            ):
-                target = message
-                break
-        if target is None:
+        has_bot = any(
+            isinstance(message, Comp.At)
+            and str(message.qq) == str(event.get_self_id())
+            for message in messages
+        )
+        if not has_bot:
             return
-
-        current = (event.message_str or "").strip()
-        name = self._at_name(target)
-        self_id = str(event.get_self_id())
-        # 本体保留 @ 的写法是「@名字(号码)」，名字和号码任意一个出现就算已经有了
-        if f"@{name}" in current or f"@{self_id}" in current:
+        rebuilt = self._rebuild_message_str(event, messages)
+        if not rebuilt:
             return
-        event.message_str = f"@{name} {current}".strip()
-        self.logger.debug("保留 @：%s", event.message_str[:40])
+        event.message_str = rebuilt
+        self.logger.debug("按原样重排：%s", rebuilt[:60])
 
     def _empty_text(
         self,
