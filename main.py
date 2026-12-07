@@ -45,7 +45,7 @@ class _SenderSessionFilter(SessionFilter):
     "astrbot_plugin_empty_mention_plus",
     "大肥鱼、coalblock666710",
     "空 @ 或只唤醒时保留完整上下文，并补回被剪掉的唤醒词",
-    "1.4.3",
+    "1.4.4",
 )
 class EmptyMentionPlus(Star):
     def __init__(self, context: Context, config=None) -> None:
@@ -180,7 +180,9 @@ class EmptyMentionPlus(Star):
                 if not qq:
                     continue
                 name = self._at_name(comp)
-                parts.append(f"@{name}({qq}) ")
+                # 只留「@名字」。号码对模型判断没帮助，白占上下文长度。
+                # 名字和号码（含括号）重复出现也会让模型以为是两个人。
+                parts.append(f"@{name} ")
             elif isinstance(comp, Comp.Plain):
                 parts.append(str(getattr(comp, "text", "") or ""))
         return "".join(parts).strip()
