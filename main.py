@@ -45,7 +45,7 @@ class _SenderSessionFilter(SessionFilter):
     "astrbot_plugin_empty_mention_plus",
     "大肥鱼、coalblock666710",
     "空 @ 或只唤醒时保留完整上下文，并补回被剪掉的唤醒词",
-    "1.4.1",
+    "1.4.2",
 )
 class EmptyMentionPlus(Star):
     def __init__(self, context: Context, config=None) -> None:
@@ -166,9 +166,10 @@ class EmptyMentionPlus(Star):
         本体转文本时会跳过第一个指向机器人的 @，模型因此看不出自己被点名。
         引用别人的话再 @ 机器人时，这个区别很要紧。
 
-        注意"开头已经有 @"不能一概跳过：用户可能同时 @ 了别人，
-        本体会把那个人保留在最前面，机器人那个反而被吃掉了。
-        只有开头那个确实是机器人才跳过。
+        判断依据是"整条消息里有没有指向机器人的 @"，不是"开头是不是 @"：
+        用户可能同时 @ 了别人，本体会把那个人保留在最前面，机器人那个反而
+        被吃掉——那种情况要补。而机器人那个已经被本体保留在中间时，就不能再补，
+        否则同一条消息里会出现两个指向同一个人的 @，模型反而会误判。
         """
         if not self._cfg("keep_at_with_content", False):
             return
@@ -185,8 +186,8 @@ class EmptyMentionPlus(Star):
         current = (event.message_str or "").strip()
         name = self._at_name(target)
         self_id = str(event.get_self_id())
-        head = current[:80]
-        if head.startswith(f"@{name}") or head.startswith(f"@{self_id}"):
+        # 本体保留 @ 的写法是「@名字(号码)」，名字和号码任意一个出现就算已经有了
+        if f"@{name}" in current or f"@{self_id}" in current:
             return
         event.message_str = f"@{name} {current}".strip()
         self.logger.debug("保留 @：%s", event.message_str[:40])
